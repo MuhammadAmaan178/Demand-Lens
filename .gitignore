@@ -27,25 +27,24 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 
-# Large datasets, Parquet files, CSVs, and databases
+# Large datasets, Parquet files, CSVs, and databases (keep small backend/data artifacts)
 *.parquet
 *.csv
 *.sqlite
 *.sqlite3
 *.db
-backend/data/*
-!backend/data/README.md
-!backend/data/.gitkeep
-backend/models/*
-!backend/models/README.md
-!backend/models/.gitkeep
+!backend/data/*.parquet
+!backend/data/*.csv
+!backend/data/*.json
 backend handover/
 backend_handover/
 
-# Serialized ML model binaries
+# Serialized ML model binaries (keep small backend/models and kmeans artifacts)
 *.joblib
 *.pkl
 *.model
+!backend/models/*.joblib
+!backend/data/*.joblib
 
 # OS, Logs, and Editor files
 *.log

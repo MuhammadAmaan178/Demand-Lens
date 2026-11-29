@@ -107,19 +107,47 @@ class DataRegistry:
                     raise ValueError(f"Missing required column '{col}' in {CALENDAR_SMALL_PATH.name}")
             logger.info(f"Calendar data loaded: {len(self.df_calendar):,} rows")
 
-            # 6. Load Anomalies Validation (Parquet)
+            # 6. Load Anomalies Validation (Parquet) — v2 11-column schema
             logger.info(f"Loading anomalies validation data from: {ANOMALIES_VAL_PATH.name}")
             self.df_anomalies = pd.read_parquet(ANOMALIES_VAL_PATH)
-            required_anom_cols = ["item_id", "date", "sales", "forecast", "direction", "reason", "flagged_by"]
-            for col in required_anom_cols:
-                if col not in self.df_anomalies.columns:
-                    raise ValueError(f"Missing required column '{col}' in {ANOMALIES_VAL_PATH.name}")
+            expected_anom_cols = [
+                "item_id", "date", "sales", "forecast", "residual",
+                "group", "threshold", "is_anomaly", "direction", "severity", "reason"
+            ]
+            cols_set = set(self.df_anomalies.columns)
+            if (
+                "flagged_by" in cols_set
+                or "threshold" not in cols_set
+                or "severity" not in cols_set
+                or cols_set != set(expected_anom_cols)
+            ):
+                raise ValueError(
+                    f"Invalid or outdated {ANOMALIES_VAL_PATH.name} schema "
+                    f"(found columns: {list(self.df_anomalies.columns)}). "
+                    f"Expected v2 columns {expected_anom_cols} without 'flagged_by'. "
+                    "Please copy the new anomalies_validation.parquet file from Drive into backend/data/."
+                )
+
+            valid_groups = {"Slow Sellers", "Medium Sellers", "Fast Sellers"}
+            if pd.api.types.is_numeric_dtype(self.df_anomalies["group"]):
+                raise ValueError(
+                    f"Invalid numeric 'group' column in {ANOMALIES_VAL_PATH.name}. "
+                    "Expected seller group names ('Slow Sellers', 'Medium Sellers', 'Fast Sellers'). "
+                    "Please copy the new anomalies_validation.parquet file from Drive into backend/data/."
+                )
+            observed_groups = set(self.df_anomalies["group"].dropna().astype(str).unique())
+            if not observed_groups.issubset(valid_groups):
+                raise ValueError(
+                    f"Unexpected 'group' values {sorted(observed_groups)} in {ANOMALIES_VAL_PATH.name}. "
+                    "Please copy the new anomalies_validation.parquet file from Drive into backend/data/."
+                )
             logger.info(f"Anomalies validation data loaded: {len(self.df_anomalies):,} rows")
 
-            # Pre-filter flagged anomalies (flagged_by != 'none') and index date for fast API queries
-            self.df_flagged_anomalies = self.df_anomalies[self.df_anomalies["flagged_by"] != "none"].copy()
+            # Pre-filter anomalies (is_anomaly == True) and index date for fast API queries
+            self.df_flagged_anomalies = self.df_anomalies[self.df_anomalies["is_anomaly"] == True].copy()
             self.df_flagged_anomalies["date_dt"] = pd.to_datetime(self.df_flagged_anomalies["date"])
-            logger.info(f"Pre-filtered {len(self.df_flagged_anomalies):,} flagged anomaly events.")
+            self.df_flagged_anomalies["date_str"] = self.df_flagged_anomalies["date_dt"].dt.strftime("%Y-%m-%d")
+            logger.info(f"Pre-filtered {len(self.df_flagged_anomalies):,} anomaly events.")
 
             # 7. Load Item Groups (CSV)
             logger.info(f"Loading item groups from: {ITEM_GROUPS_PATH.name}")
