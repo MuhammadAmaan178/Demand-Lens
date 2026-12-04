@@ -14,6 +14,7 @@ import {
   SELLER_PILLS,
   VALID_MIN_DATE,
   TEST_END_DATE,
+  clampDate,
   formatDateDisplay,
 } from '../utils/formatters.js';
 
@@ -76,8 +77,9 @@ export function ReorderPage({ today, onChangeToday, items }) {
     return null;
   }
 
-  async function handleCalculate(e) {
-    if (e) e.preventDefault();
+  const safeToday = clampDate(today, VALID_MIN_DATE, TEST_END_DATE) || '2016-04-25';
+
+  async function calculatePlan() {
     const errMsg = validateInputs();
     if (errMsg) {
       setValidationError(errMsg);
@@ -89,7 +91,7 @@ export function ReorderPage({ today, onChangeToday, items }) {
     try {
       const res = await getReorderAdvice({
         item_id: selectedItemId,
-        today,
+        today: safeToday,
         current_stock: parseInt(currentStock, 10),
         lead_time_days: parseInt(leadTimeDays, 10),
       });
@@ -101,12 +103,14 @@ export function ReorderPage({ today, onChangeToday, items }) {
     }
   }
 
-  // Initial calculation once items load
+  // Automatically recalculate whenever item, date, stock, or lead time changes
   useEffect(() => {
-    if (selectedItemId && today) {
-      handleCalculate();
-    }
-  }, [selectedItemId, today]);
+    if (!selectedItemId || !safeToday) return;
+    const timer = setTimeout(() => {
+      calculatePlan();
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [selectedItemId, safeToday, currentStock, leadTimeDays]);
 
   const riskBadgeStyle = (risk) => {
     if (risk === 'High') {
@@ -148,23 +152,26 @@ export function ReorderPage({ today, onChangeToday, items }) {
           <input
             id="reorder-today"
             type="date"
-            value={today}
+            value={safeToday}
             min={VALID_MIN_DATE}
             max={TEST_END_DATE}
             onChange={(e) => {
-              if (e.target.value && onChangeToday) onChangeToday(e.target.value);
+              const clamped = clampDate(e.target.value, VALID_MIN_DATE, TEST_END_DATE);
+              if (clamped && onChangeToday) onChangeToday(clamped);
+            }}
+            onBlur={(e) => {
+              const clamped = clampDate(e.target.value, VALID_MIN_DATE, TEST_END_DATE) || '2016-04-25';
+              if (onChangeToday) onChangeToday(clamped);
             }}
             className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer"
           />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Input Form */}
-        <form
-          onSubmit={handleCalculate}
-          className="lg:col-span-5 bg-white border border-slate-200 rounded p-5 shadow-xs space-y-4 text-xs"
-        >
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* Left: Input Controls */}
+        <div className="lg:col-span-5 bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm flex flex-col justify-between gap-4 text-xs h-full">
+          <div className="space-y-4">
           <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider border-b border-slate-100 pb-2">
             Replenishment Parameters
           </h2>
@@ -271,46 +278,40 @@ export function ReorderPage({ today, onChangeToday, items }) {
             </div>
           </div>
 
-          <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/80 rounded p-2.5">
-            Model selection: Lead time ≤ 7 days uses <strong>H7</strong>; lead time &gt; 7 days
-            uses <strong>H28</strong>.
+          <div className="space-y-3">
+            <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/80 rounded-lg p-3">
+              Model selection: Lead time ≤ 7 days uses <strong>H7</strong>; lead time &gt; 7 days
+              uses <strong>H28</strong>.
+            </div>
+
+            {validationError && (
+              <div className="bg-red-50 border border-red-200 rounded-lg p-2.5 text-red-700 font-medium flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{validationError}</span>
+              </div>
+            )}
+
+            {apiError && (
+              <div className="bg-red-50 border border-red-200 rounded-lg p-2.5 text-red-700 font-medium flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{apiError}</span>
+              </div>
+            )}
           </div>
-
-          {validationError && (
-            <div className="bg-red-50 border border-red-200 rounded p-2.5 text-red-700 font-medium flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              <span>{validationError}</span>
-            </div>
-          )}
-
-          {apiError && (
-            <div className="bg-red-50 border border-red-200 rounded p-2.5 text-red-700 font-medium flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              <span>{apiError}</span>
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-2 px-4 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold rounded shadow-xs flex items-center justify-center gap-2"
-          >
-            {loading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-            Calculate Reorder Plan
-          </button>
-        </form>
+          </div>
+        </div>
 
         {/* Right: Advice Output */}
-        <div className="lg:col-span-7 space-y-4">
+        <div className="lg:col-span-7 flex flex-col">
           {loading && !advice && (
-            <div className="bg-white border border-slate-200 rounded p-12 text-center text-slate-600">
+            <div className="bg-white border border-slate-200/80 rounded-xl p-12 text-center text-slate-600 h-full flex flex-col items-center justify-center">
               <RefreshCw className="w-6 h-6 animate-spin mx-auto text-blue-600 mb-2" />
               <p className="text-sm font-medium">Calculating reorder plan...</p>
             </div>
           )}
 
           {advice && (
-            <div className="bg-white border border-slate-200 rounded p-5 shadow-xs space-y-5">
+            <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm space-y-5 tabular-nums h-full flex flex-col justify-between">
               {/* Top Header + Risk Badge */}
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-4">
                 <div>

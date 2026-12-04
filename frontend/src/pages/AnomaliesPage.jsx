@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   AlertTriangle,
   RefreshCw,
@@ -22,6 +22,7 @@ import { getAnomalies, getAnomalyThresholds, getForecastLastMonth } from '../api
 import {
   VALID_MIN_DATE,
   VALID_MAX_DATE,
+  clampDate,
   formatDateDisplay,
   formatShortDate,
 } from '../utils/formatters.js';
@@ -56,6 +57,7 @@ export function AnomaliesPage({ today, onChangeToday, items = [] }) {
   const [itemSearch, setItemSearch] = useState('');
   const [selectedItemId, setSelectedItemId] = useState('');
   const [highlightedDate, setHighlightedDate] = useState(null);
+  const chartSectionRef = useRef(null);
 
   // Sorting & pagination
   const [sortCol, setSortCol] = useState('severity');
@@ -77,11 +79,13 @@ export function AnomaliesPage({ today, onChangeToday, items = [] }) {
     }
   }
 
+  const safeToday = clampDate(today, VALID_MIN_DATE, VALID_MAX_DATE) || VALID_MAX_DATE;
+
   async function loadAnomalies() {
     setLoading(true);
     setError(null);
     try {
-      const res = await getAnomalies(today, {
+      const res = await getAnomalies(safeToday, {
         itemId: selectedItemId,
         group: groupFilter,
         direction: directionFilter,
@@ -217,6 +221,37 @@ export function AnomaliesPage({ today, onChangeToday, items = [] }) {
     return <circle key={`norm-${payload.date}`} cx={cx} cy={cy} r={2.5} fill="#0F1B2D" />;
   };
 
+  function AnomalyChartTooltip({ active, payload }) {
+    if (!active || !payload || !payload.length) return null;
+    const d = payload[0]?.payload;
+    if (!d) return null;
+    return (
+      <div className="bg-slate-900 text-white rounded-lg p-3 shadow-lg text-xs space-y-1.5 border border-slate-700 min-w-[190px] tabular-nums">
+        <div className="font-semibold text-slate-200 border-b border-slate-700 pb-1 flex items-center justify-between gap-3">
+          <span>{d.date}</span>
+          {d.isAnomaly && (
+            <span className="px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 text-[10px] font-bold uppercase">
+              {d.direction || 'Anomaly'}
+            </span>
+          )}
+        </div>
+        <div className="flex justify-between gap-4">
+          <span className="text-slate-300">Actual:</span>
+          <span className="font-bold">{d.actual} units</span>
+        </div>
+        <div className="flex justify-between gap-4">
+          <span className="text-[#2EC4B6]">Forecast (H7):</span>
+          <span className="font-bold text-[#2EC4B6]">{Number(d.forecast).toFixed(1)} units</span>
+        </div>
+        {d.isAnomaly && d.reason && (
+          <div className="text-[11px] text-amber-300 pt-0.5 border-t border-slate-800">
+            Reason: {d.reason}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const summary = data?.summary;
 
   return (
@@ -242,11 +277,16 @@ export function AnomaliesPage({ today, onChangeToday, items = [] }) {
             <input
               id="anomalies-today"
               type="date"
-              value={today}
+              value={safeToday}
               min={VALID_MIN_DATE}
               max={VALID_MAX_DATE}
               onChange={(e) => {
-                if (e.target.value && onChangeToday) onChangeToday(e.target.value);
+                const clamped = clampDate(e.target.value, VALID_MIN_DATE, VALID_MAX_DATE);
+                if (clamped && onChangeToday) onChangeToday(clamped);
+              }}
+              onBlur={(e) => {
+                const clamped = clampDate(e.target.value, VALID_MIN_DATE, VALID_MAX_DATE) || VALID_MAX_DATE;
+                if (onChangeToday) onChangeToday(clamped);
               }}
               className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer"
             />
@@ -268,7 +308,7 @@ export function AnomaliesPage({ today, onChangeToday, items = [] }) {
       </div>
 
       {/* Top Explanation Card from /api/anomaly-thresholds */}
-      <div className="bg-white border border-slate-200 rounded p-4 shadow-xs space-y-3">
+      <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm space-y-3">
         <div className="flex items-start gap-2.5">
           <Info className="w-4 h-4 text-blue-600 flex-shrink-0 mt-0.5" />
           <div className="space-y-1">
@@ -286,11 +326,11 @@ export function AnomaliesPage({ today, onChangeToday, items = [] }) {
           <p className="text-xs text-red-600">{thresholdsError}</p>
         ) : (
           thresholds?.groups && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 tabular-nums">
               {thresholds.groups.map((g) => (
                 <div
                   key={g.group}
-                  className="bg-slate-50 border border-slate-200/80 rounded p-3 flex items-center justify-between text-xs"
+                  className="bg-slate-50/80 border border-slate-200/80 rounded-lg p-3 flex items-center justify-between text-xs"
                 >
                   <div>
                     <span className="font-bold text-slate-900 block">{g.group}</span>
@@ -314,8 +354,8 @@ export function AnomaliesPage({ today, onChangeToday, items = [] }) {
 
       {/* Summary Cards from API summary */}
       {summary && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white border border-slate-200 rounded p-4 shadow-xs">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
+          <div className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-sm">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
               Total Anomalies
             </span>
@@ -492,7 +532,10 @@ export function AnomaliesPage({ today, onChangeToday, items = [] }) {
 
       {/* Selected Item Chart */}
       {selectedItemId && (
-        <div className="bg-white border border-slate-200 rounded p-5 shadow-xs space-y-3">
+        <div
+          ref={chartSectionRef}
+          className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm space-y-3"
+        >
           <div className="flex items-center justify-between border-b border-slate-100 pb-2">
             <div>
               <h2 className="text-sm font-bold text-slate-900 font-mono">
@@ -531,7 +574,7 @@ export function AnomaliesPage({ today, onChangeToday, items = [] }) {
                     tickLine={false}
                   />
                   <YAxis tick={{ fill: '#64748B', fontSize: 11 }} tickLine={false} />
-                  <Tooltip />
+                  <Tooltip content={<AnomalyChartTooltip />} />
                   {highlightedDate && (
                     <ReferenceLine
                       x={formatShortDate(highlightedDate)}
@@ -592,7 +635,7 @@ export function AnomaliesPage({ today, onChangeToday, items = [] }) {
 
       {/* Table */}
       {!loading && !error && (
-        <div className="bg-white border border-slate-200 rounded shadow-xs overflow-hidden">
+        <div className="bg-white border border-slate-200/80 rounded-xl shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-200 text-xs">
               <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider text-[10px] font-bold">
@@ -639,9 +682,15 @@ export function AnomaliesPage({ today, onChangeToday, items = [] }) {
                         onClick={() => {
                           setSelectedItemId(row.item_id);
                           setHighlightedDate(row.date);
+                          setTimeout(() => {
+                            chartSectionRef.current?.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'nearest',
+                            });
+                          }, 80);
                         }}
-                        className={`cursor-pointer transition-colors ${
-                          isSelectedRow ? 'bg-blue-50/70' : 'hover:bg-slate-50/80'
+                        className={`cursor-pointer transition-colors tabular-nums ${
+                          isSelectedRow ? 'bg-blue-50/80 ring-1 ring-inset ring-blue-200' : 'hover:bg-slate-50/80'
                         }`}
                       >
                         <td className="px-4 py-2.5 font-mono font-semibold text-slate-900">

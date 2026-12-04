@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import {
   TrendingUp,
   AlertTriangle,
@@ -24,6 +24,8 @@ export function Layout({
   children,
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const location = useLocation();
+  const activeNav = NAV_ITEMS.find((n) => n.path === location.pathname) || NAV_ITEMS[0];
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col antialiased">
@@ -139,25 +141,58 @@ export function Layout({
       {/* Main Content Wrapper */}
       <div className="lg:pl-64 flex flex-col flex-1 min-w-0">
         {/* Top Header */}
-        <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
-          <div className="h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200/80">
+          <div className="h-14 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => setSidebarOpen(true)}
-                className="p-2 rounded text-slate-500 hover:text-slate-800 hover:bg-slate-100 lg:hidden"
+                className="p-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 lg:hidden transition-colors"
                 aria-label="Open navigation menu"
               >
                 <Menu className="w-5 h-5" />
               </button>
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Store 01
-                </span>
-                <span className="text-sm font-bold text-slate-900">
-                  California
+              <div className="flex items-center gap-2.5">
+                <div>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block leading-none">
+                    Store 01
+                  </span>
+                  <span className="text-sm font-bold text-slate-900">
+                    California
+                  </span>
+                </div>
+                <span className="hidden sm:inline-block h-4 w-px bg-slate-200" />
+                <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                  {activeNav.name}
                 </span>
               </div>
+            </div>
+
+            <div className="hidden sm:flex items-center gap-2 text-[11px] font-medium text-slate-500">
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${
+                  backendStatus === 'online'
+                    ? 'bg-emerald-50/70 border-emerald-200 text-emerald-700'
+                    : backendStatus === 'checking'
+                    ? 'bg-slate-50 border-slate-200 text-slate-500'
+                    : 'bg-red-50 border-red-200 text-red-700'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    backendStatus === 'online'
+                      ? 'bg-emerald-500'
+                      : backendStatus === 'checking'
+                      ? 'bg-slate-400'
+                      : 'bg-red-500'
+                  }`}
+                />
+                {backendStatus === 'online'
+                  ? 'API Connected'
+                  : backendStatus === 'checking'
+                  ? 'Connecting'
+                  : 'API Offline'}
+              </span>
             </div>
           </div>
         </header>

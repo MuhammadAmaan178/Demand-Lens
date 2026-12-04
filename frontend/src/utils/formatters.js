@@ -6,6 +6,13 @@ export const TEST_MIN_DATE = '2016-04-25';
 export const TEST_MAX_DATE = '2016-05-21';
 export const TEST_END_DATE = '2016-05-22';
 
+export function clampDate(value, minDate, maxDate) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  if (value < minDate) return minDate;
+  if (value > maxDate) return maxDate;
+  return value;
+}
+
 export const CATEGORIES = [
   { id: 'ALL', label: 'All' },
   { id: 'FOODS', label: 'Food' },

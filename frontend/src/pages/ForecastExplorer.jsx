@@ -27,6 +27,7 @@ import {
   VALID_MAX_DATE,
   TEST_MIN_DATE,
   TEST_MAX_DATE,
+  clampDate,
   getEffectivePrice,
   formatDollars,
   formatUnits,
@@ -55,7 +56,7 @@ function TwoLineMetric({
   const dollarStr =
     exactDollars != null ? formatExactDollars(exactDollars) : formatDollars(units, price);
   return (
-    <div>
+    <div className="tabular-nums">
       <div className={valueClass}>{dollarStr}</div>
       <div className={unitClass}>{formatUnits(units)}</div>
     </div>
@@ -82,7 +83,11 @@ export function ForecastExplorer({
   const [selectedDayIndex, setSelectedDayIndex] = useState(0);
 
   const isTestMode = dataSource === 'test';
-  const activeDate = isTestMode ? today : valToday;
+  const activeMinDate = isTestMode ? TEST_MIN_DATE : VALID_MIN_DATE;
+  const activeMaxDate = isTestMode ? TEST_MAX_DATE : VALID_MAX_DATE;
+  const activeDate =
+    clampDate(isTestMode ? today : valToday, activeMinDate, activeMaxDate) ||
+    activeMinDate;
 
   const effectivePrice =
     forecastData?.avg_sell_price || getEffectivePrice(selectedCategory, selectedSellerType);
@@ -92,7 +97,7 @@ export function ForecastExplorer({
     setError(null);
     try {
       const res = isTestMode
-        ? await getForecastTest(selectedCategory, selectedSellerType, today)
+        ? await getForecastTest(selectedCategory, selectedSellerType, activeDate)
         : await getForecastCategory(selectedCategory, selectedSellerType);
       setForecastData(res);
       const daysList = res?.days || [];
@@ -383,12 +388,18 @@ export function ForecastExplorer({
               id="explorer-today"
               type="date"
               value={activeDate}
-              min={isTestMode ? TEST_MIN_DATE : VALID_MIN_DATE}
-              max={isTestMode ? TEST_MAX_DATE : VALID_MAX_DATE}
+              min={activeMinDate}
+              max={activeMaxDate}
               onChange={(e) => {
-                if (!e.target.value) return;
-                if (isTestMode) onChangeToday(e.target.value);
-                else onChangeValToday(e.target.value);
+                const clamped = clampDate(e.target.value, activeMinDate, activeMaxDate);
+                if (!clamped) return;
+                if (isTestMode) onChangeToday(clamped);
+                else onChangeValToday(clamped);
+              }}
+              onBlur={(e) => {
+                const clamped = clampDate(e.target.value, activeMinDate, activeMaxDate) || activeMinDate;
+                if (isTestMode) onChangeToday(clamped);
+                else onChangeValToday(clamped);
               }}
               className="bg-white border border-slate-300 rounded px-2.5 py-1 text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-blue-500 focus:outline-none"
             />
@@ -423,13 +434,13 @@ export function ForecastExplorer({
         <>
           {/* Validation-only Item-level accuracy card (hidden in live test mode) */}
           {!isTestMode && forecastData.metrics?.item_level && (
-            <div className="bg-white border border-slate-200 rounded p-4 shadow-xs space-y-3">
-              <div className="border-b border-slate-100 pb-2 flex items-center justify-between">
+            <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm space-y-3">
+              <div className="border-b border-slate-100 pb-2.5 flex items-center justify-between">
                 <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
                   <Database className="w-3.5 h-3.5 text-indigo-600" />
                   Item-level accuracy (Validation)
                 </h2>
-                <span className="text-[10px] px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">
+                <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold tabular-nums">
                   {(forecastData.items * (forecastData.period?.days || 28)).toLocaleString()} item-days
                 </span>
               </div>
@@ -440,7 +451,7 @@ export function ForecastExplorer({
                     <span className="text-[10px] font-bold text-[#0f6c64] uppercase tracking-wider block">
                       7-Day Model (H7)
                     </span>
-                    <div className="mt-1.5 grid grid-cols-3 gap-2 text-xs">
+                    <div className="mt-1.5 grid grid-cols-3 gap-2 text-xs tabular-nums">
                       <div>
                         <span className="text-slate-400 block text-[10px]">WAPE</span>
                         <span className="font-semibold text-slate-900">
@@ -504,7 +515,7 @@ export function ForecastExplorer({
             <div
               tabIndex={0}
               onKeyDown={handleKeyDown}
-              className="lg:col-span-8 bg-white border border-slate-200 rounded p-5 shadow-xs space-y-4 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="lg:col-span-8 bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm space-y-4 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
             >
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-3">
                 <div>
@@ -519,16 +530,21 @@ export function ForecastExplorer({
                 </div>
 
                 <div className="flex items-center gap-1.5">
+                  {selectedDay && (
+                    <span className="hidden md:inline-flex items-center px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold mr-1 tabular-nums">
+                      {formatShortDate(selectedDay.date)}
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => setSelectedDayIndex((p) => Math.max(0, p - 1))}
                     disabled={selectedDayIndex === 0}
-                    className="p-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 text-xs flex items-center gap-1"
+                    className="p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 text-xs flex items-center gap-1 transition-colors"
                   >
                     <ChevronLeft className="w-4 h-4" />
                     <span className="hidden sm:inline">Prev</span>
                   </button>
-                  <span className="text-xs font-mono font-semibold text-slate-600 px-2">
+                  <span className="text-xs font-mono font-semibold text-slate-600 px-2 tabular-nums">
                     Day {selectedDayIndex + 1}/{days.length}
                   </span>
                   <button
@@ -537,7 +553,7 @@ export function ForecastExplorer({
                       setSelectedDayIndex((p) => Math.min(days.length - 1, p + 1))
                     }
                     disabled={selectedDayIndex === days.length - 1}
-                    className="p-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 text-xs flex items-center gap-1"
+                    className="p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 text-xs flex items-center gap-1 transition-colors"
                   >
                     <span className="hidden sm:inline">Next</span>
                     <ChevronRight className="w-4 h-4" />
@@ -663,7 +679,7 @@ export function ForecastExplorer({
             </div>
 
             {/* Selected Day Details Panel */}
-            <div className="lg:col-span-4 bg-white border border-slate-200 rounded p-5 shadow-xs space-y-4">
+            <div className="lg:col-span-4 bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm space-y-4">
               <div className="border-b border-slate-100 pb-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
@@ -852,7 +868,7 @@ export function ForecastExplorer({
 
           {/* Data Summary Card */}
           {forecastData.summary && (
-            <div className="bg-white border border-slate-200 rounded p-5 shadow-xs space-y-4">
+            <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm space-y-4">
               <div className="border-b border-slate-100 pb-2 flex items-center justify-between">
                 <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
                   <BarChart3 className="w-4 h-4 text-blue-600" />
