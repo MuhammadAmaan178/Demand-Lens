@@ -1,293 +1,107 @@
 # DemandLens — Retail Demand Forecasting & Inventory Intelligence
 
-DemandLens is a retail demand forecasting and inventory intelligence system.
-It is built on the Walmart M5 competition dataset for Store CA_1 (3,049 items).
-It trains LightGBM models for 7-day and 28-day future sales horizons.
-It finds sales anomalies using clustering and Isolation Forest algorithms.
-It gives store managers smart reorder advice with safety stock calculations.
+DemandLens is a full-stack retail demand forecasting, anomaly detection, and inventory replenishment system built on the Walmart M5 dataset for **Store `CA_1`** (displayed in the UI as **Store 01 · California**, covering **3,049** items across `FOODS`, `HOUSEHOLD`, and `HOBBIES`).
 
-The web dashboard lets users pick an item, choose a pretend "Today" date, inspect forecasts, review past anomalies, and calculate replenishment orders.
+It pairs two pre-trained **LightGBM** models (`H7` 7-day horizon and `H28` 28-day horizon) with a Flask REST API and a React + Vite + Tailwind CSS dashboard.
 
 ---
 
-## 1. Folder Structure
+## 1. Time Windows & Data Policy
 
-The repository uses the following structure:
+- **Validation Window (`2016-03-28` to `2016-04-24`):** Used for model accuracy evaluation (`WAPE`, `MAE`, `RMSE`), actual-vs-forecast comparisons, and v2 historical anomaly detection.
+- **Live / Forward Test Window (`2016-04-25` to `2016-05-22`):** Treated strictly as forward-looking live data (`CA_1_test_basic.parquet`). The backend forward pipeline (`backend/test_pipeline.py`) never reads test `sales` and never computes test accuracy or residual metrics; it generates forward `H7` / `H28` projections from `today + 1` using prior known history (`<= 2016-04-24`), carried-forward `sell_price`, and calendar features.
+
+---
+
+## 2. Repository Structure
 
 ```text
 DemandLens/
-├── README.md                  # Project overview, setup, API reference, and demo guide
-├── .gitignore                 # Excludes models, large datasets, and virtual environments
-├── LICENSE                    # MIT open-source license
-├── backend/                   # Python Flask REST API and data science artifacts
-│   ├── app.py                 # Flask web server entry point (port 5000)
-│   ├── config.py              # File path resolver and data validation checks
-│   ├── features.py            # Feature formatting and sin/cos transformations
-│   ├── loader.py              # Model and dataset registry loader
-│   ├── reorder.py             # Reorder advice and safety stock business math
-│   ├── requirements.txt       # Python dependencies pinned to Colab environment
-│   ├── test_phase2.py ...     # Automated unit tests for backend phases
-│   ├── data/                  # Validation parquet files, feature lists, and lookup tables
-│   └── models/                # Trained LightGBM joblib model files
-├── frontend/                  # React + Vite + Tailwind CSS user interface
-│   ├── package.json           # Frontend dependencies and npm build scripts
-│   ├── index.html             # Single-page application root HTML
-│   ├── vite.config.js         # Vite bundler configuration
-│   ├── tailwind.config.js     # Tailwind design system settings
-│   └── src/                   # React components, pages, services, and mock fallbacks
-│       ├── components/        # Header, Sidebar, and Recharts graph cards
-│       ├── data/              # Mock fallback data used when backend is offline
-│       ├── pages/             # Forecast, Anomalies, and Reorder views
-│       └── services/          # Centralized API service layer (api.js)
-├── notebooks/                 # Jupyter notebooks for data preparation, models, and export
-├── report/                    # Project report and architecture diagram
-└── results/                   # Extracted figures and evaluation tables
-    ├── figures/               # Exported visual charts from notebooks
-    └── tables/                # Exported metrics and comparison tables
+├── README.md                  # Project overview, API summary, setup & run guide
+├── .gitignore                 # Ignores local envs, caches, build output, and qa_run/
+├── LICENSE                    # MIT License
+├── backend/                   # Python Flask REST API & ML inference pipeline
+│   ├── app.py                 # Flask server (port 5000, debug=False by default)
+│   ├── config.py              # Artifact path resolution & startup validation
+│   ├── features.py            # Feature engineering for live item forecasts
+│   ├── loader.py              # Startup model/dataset loader & v2 schema guard
+│   ├── reorder.py             # Safety stock, reorder point & risk engine
+│   ├── test_pipeline.py       # Forward-only test feature & aggregation pipeline
+│   ├── requirements.txt       # Pinned Python dependencies
+│   ├── test_phase2.py .. 5.py # Backend phase verification test suites
+│   ├── data/                  # Tracked validation/test parquets, CSVs & feature lists
+│   └── models/                # Tracked LightGBM models (lightgbm_h7.joblib, lightgbm_h28.joblib)
+├── frontend/                  # React + Vite + Tailwind CSS dashboard (port 3000)
+│   ├── index.html             # App entry HTML with inline SVG icon
+│   ├── package.json           # Frontend dependencies and Vite scripts
+│   ├── vite.config.js         # Vite dev server config (port 3000)
+│   ├── tailwind.config.js     # Tailwind CSS theme configuration
+│   └── src/
+│       ├── api.js             # Centralized API client (VITE_API_BASE_URL)
+│       ├── App.jsx            # Router, shared state & scroll-boundary tab transitions
+│       ├── components/        # Layout shell (sidebar, header, API status banner)
+│       ├── pages/             # ForecastExplorer, AnomaliesPage, ReorderPage
+│       └── utils/             # Date clamping, currency/unit formatters & constants
+└── notebooks/                 # Research & training notebooks (DLens_01..10)
 ```
 
 ---
 
-## 2. Files That Are Not in Git (Large Handover Files)
+## 3. Core Dashboard Views & APIs
 
-Large dataset files and trained models are not committed to git.
-They are generated by **Notebook 10** (`DLens_10_Backend_Data_Export.ipynb`) and shared in Google Drive inside the folder **`for_backend`**.
+### A. Forecast (`ForecastExplorer`)
+- **Live Forecast (Test):** Displays recent known history (`<= 24 Apr 2016`) alongside forward `H7` (7-day) and `H28` (28-day) projections starting at `today + 1`, with no test actuals or evaluation metrics.
+- **Validation Accuracy:** Compares actual daily sales against `H7` and `H28` predictions across `2016-03-28`..`2016-04-24` with item-level `WAPE`, `MAE`, `RMSE`, and a 7-day-lag baseline toggle.
+- **Controls & Readouts:** Category selector (`All`, `Food`, `Household`, `Hobbies`), Seller pills (`All`, `Slow`, `Medium`, `Fast`), Horizon switcher (`H7`, `H28`, `Both`), strictly clamped `Today` date inputs, and two-line `$` + muted `units` readouts.
+- **Endpoints:** `GET /api/forecast/test`, `GET /api/forecast/category`, `GET /api/forecast`.
 
-Download the files from `for_backend` and place them into the exact folders shown below:
+### B. Anomalies (`AnomaliesPage` — v2 Method)
+- **Seller-Group Thresholds:** Uses K-Means (`K = 3`: `Slow Sellers`, `Medium Sellers`, `Fast Sellers` learned on training data) with group-specific error limits defined as `max(3 * std(residual), 3.0)` units (loaded live from `group_thresholds.csv` via `GET /api/anomaly-thresholds`). No Isolation Forest or Hierarchical clustering is used.
+- **11-Column Validation Schema:** `anomalies_validation.parquet` stores `item_id`, `date`, `sales`, `forecast`, `residual`, `group`, `threshold`, `is_anomaly`, `direction` (`spike` / `drop`), `severity`, and `reason` (`Price change`, `Event`, `SNAP day`, `Unexplained` — *the reasons are hints, not proof*).
+- **Features:** Top threshold explanation card, API-backed summary cards, Group and Direction pill filters, Reason dropdown, item search/chart with red anomaly markers and row-click day highlighting, and severity-descending sorting.
+- **Endpoints:** `GET /api/anomaly-thresholds`, `GET /api/anomalies` (strictly `date <= today` within `2016-03-28`..`2016-04-24`, default `limit=100`, max `500`).
 
-| File Name | Destination Folder | Description |
-| :--- | :--- | :--- |
-| `lightgbm_h7.joblib` | `backend/models/` | Trained LightGBM model for 7-day horizon |
-| `lightgbm_h28.joblib` | `backend/models/` | Trained LightGBM model for 28-day horizon |
-| `feature_lists.json` | `backend/data/` | Feature column lists and item category index |
-| `history_small.parquet` | `backend/data/` | Historical daily sales for CA_1 items up to validation start |
-| `calendar_small.csv` | `backend/data/` | Calendar dates, day offsets, events, and SNAP flags |
-| `anomalies_validation.parquet` | `backend/data/` | Pre-computed anomaly records for validation period |
-| `item_groups.csv` | `backend/data/` | K-Means demand cluster labels per item |
-| `group_thresholds.csv` | `backend/data/` | Threshold values per cluster for rule-based flags |
-| `item_error_spread.csv` | `backend/data/` | Typical daily prediction error per item for safety stock |
+### C. Reorder (`ReorderPage`)
+- **Live Replenishment Engine (`backend/reorder.py`):** Uses `H7` forecasts for `lead_time_days <= 7` and `H28` forecasts for `lead_time_days > 7` (`1..28` days), combined with per-item `typical_daily_error` from `item_error_spread.csv` and `review_days = 7`.
+- **Outputs:** `safety_stock` (`1.65 * typical_daily_error * sqrt(lead_time_days)`), `reorder_point`, `days_of_stock_left`, `order_quantity`, and `risk` (`High` if `days_of_stock_left < lead_time_days`, `Medium` if `< lead_time_days + 3`, else `Low`).
+- **Inputs:** Category/Seller/Item selector, `current_stock` (`>= 0`), `lead_time_days` (`1..28`), and clamped `Today` (`2016-03-28`..`2016-05-22`), with automatic debounced recalculation.
+- **Endpoint:** `POST /api/reorder`.
 
-*(Note: `anomalies_test.parquet` is created in notebook 10 for offline analysis. The backend code does not load it to prevent future test leakage.)*
-
-Alternatively, you can place all these files together in a top-level folder named `backend handover/` at the repository root. `backend/config.py` automatically checks both locations.
+### D. Health & Catalogue
+- `GET /api/health` — Returns service readiness (`200` when models/data are loaded, `503` otherwise).
+- `GET /api/items` — Returns all `3,049` Store `CA_1` items with department and seller group.
 
 ---
 
-## 3. Environment Setup
+## 4. Setup & Running Locally
 
-### Required Runtimes
-- **Python:** 3.12 recommended (PyPI has prebuilt binary wheels for all pinned dependencies: `lightgbm==4.6.0`, `scikit-learn==1.6.1`, `pandas==2.2.3`, `numpy==2.4.6`, `joblib==1.6.0`, `pyarrow==23.0.1`. Note: Python 3.14 lacks prebuilt binary wheels for `pandas==2.2.3` and `scikit-learn==1.6.1`).
-- **Node.js:** 18 or higher (tested on Node v20 / v22)
-- **npm:** 9 or higher
+### Prerequisites
+- **Python:** 3.12 recommended (for prebuilt wheels of `pandas==2.2.3`, `scikit-learn==1.6.1`, `lightgbm==4.6.0`, `pyarrow==23.0.1`)
+- **Node.js:** 18+ and **npm** 9+
 
-### Step 1: Clone and Set Up Python Backend
-Open a terminal in the project root:
-
-```bash
-# 1. Navigate to backend directory
+### 1. Start the Flask Backend
+```powershell
 cd backend
-
-# 2. Create a virtual environment
 python -m venv venv
-
-# 3. Activate the virtual environment
-# On Windows PowerShell:
-.\venv\Scripts\Activate.ps1
-# On macOS / Linux:
-source venv/bin/activate
-
-# 4. Install backend dependencies
+.\venv\Scripts\Activate.ps1    # macOS/Linux: source venv/bin/activate
 pip install -r requirements.txt
-```
-
-### Step 2: Set Up React Frontend
-Open a second terminal window in the project root:
-
-```bash
-# 1. Navigate to frontend directory
-cd frontend
-
-# 2. Install JavaScript packages
-npm install
-```
-
----
-
-## 4. How to Start the Application
-
-### Start the Backend Server
-In your backend terminal (with virtual environment activated):
-
-```bash
-cd backend
 python app.py
 ```
-- The backend starts on: **`http://localhost:5000`**
-- It runs with `host="0.0.0.0"` and `port=5000`.
-- Verify the server is running by opening: `http://localhost:5000/api/health`
+- Runs on **`http://localhost:5000`** (`debug=False` by default; set `FLASK_DEBUG=true` only for local debugging).
+- Verify readiness at `http://localhost:5000/api/health`.
 
-### Start the Frontend Web App
-In your frontend terminal:
-
-```bash
+### 2. Start the React Frontend
+```powershell
 cd frontend
+npm install
 npm run dev
 ```
-- The frontend starts on: **`http://localhost:5173`**
-- Open your browser and visit: `http://localhost:5173`
-
-### Connecting Frontend to Backend (Real API vs Mock Data)
-- **Backend URL:** Configured in `frontend/src/services/api.js` via the environment variable `VITE_API_BASE_URL`. Default is `http://localhost:5000/api`. You can create `frontend/.env` to customize it:
-  ```text
-  VITE_API_BASE_URL=http://localhost:5000/api
-  ```
-- **Automatic Fallback:** The frontend automatically calls the live backend API. If the backend is stopped or unreachable, the frontend falls back to built-in mock data in `frontend/src/data/mockData.js`. A yellow "DEMO DATA" banner will appear at the top with a "Retry API" button.
+- Runs on **`http://localhost:3000`** (Forecast view: `http://localhost:3000/forecast`).
+- Optional `frontend/.env`: set `VITE_API_BASE_URL=http://localhost:5000/api` to point to a custom backend URL.
+- Build for production with `npm run build`.
 
 ---
 
-## 5. API Reference
+## 5. License
 
-All backend endpoints are prefixed with `/api` (or accessed bare).
-
-### 1. Root & Health Check
-- **Route:** `GET /health` (or `GET /api/health`)
-- **Description:** Checks if the server is up and models/datasets are loaded into memory.
-- **Example Response (200 OK):**
-  ```json
-  {
-    "artifacts": "loaded",
-    "service": "DemandLens Backend",
-    "status": "ok",
-    "version": "1.0.0"
-  }
-  ```
-- **Example Response (503 Service Unavailable when files missing):**
-  ```json
-  {
-    "error": "Required models or datasets failed to load. See /debug/status for diagnosis.",
-    "service": "DemandLens Backend",
-    "status": "not_ready",
-    "version": "1.0.0"
-  }
-  ```
-
-### 2. Diagnostic Status
-- **Route:** `GET /debug/status`
-- **Description:** Reports whether required models, datasets, and feature lists loaded successfully.
-
-### 3. Items List
-- **Route:** `GET /items` (or `GET /api/items`)
-- **Description:** Returns the complete catalogue of 3,049 items for Store CA_1 with departments and sales groups.
-- **Example Response (200 OK):**
-  ```json
-  {
-    "count": 3049,
-    "items": [
-      {
-        "department": "FOODS_1",
-        "group": "Slow Sellers",
-        "item_id": "FOODS_1_001"
-      }
-    ]
-  }
-  ```
-
-### 4. Demand Forecast
-- **Route:** `GET /forecast?item_id=FOODS_1_001&today=2016-04-24` (or `/api/forecast`)
-- **Parameters:**
-  - `item_id` (string, required): Item identifier (e.g. `FOODS_1_001`).
-  - `today` (date string `YYYY-MM-DD`, required): Pretend date between `2016-03-28` and `2016-04-24` (inclusive).
-- **Behavior:** History is sliced up to and including `today` (no future leakage). Forecasts start strictly on `today + 1`.
-
-### 5. Anomaly Detection
-- **Route:** `GET /anomalies?today=2016-04-24&item_id=FOODS_1_001` (or `/api/anomalies`)
-- **Parameters:**
-  - `today` (date string `YYYY-MM-DD`, required): Cutoff date between `2016-03-28` and `2016-04-24` (returns records up to and including `today`).
-  - `item_id` (string, optional): Specific item to filter.
-- **Returns all 10 schema fields:**
-  `item_id`, `date`, `sales`, `forecast`, `residual`, `direction`, `group`, `is_anomaly`, `flagged_by`, `reason`.
-
-### 6. Inventory & Reorder Advice
-- **Route:** `POST /reorder` (or `/api/reorder`)
-- **Body JSON:**
-  ```json
-  {
-    "item_id": "FOODS_1_001",
-    "today": "2016-04-24",
-    "current_stock": 15,
-    "lead_time_days": 5
-  }
-  ```
-- **Validation:** `lead_time_days` must be an integer between 1 and 28; `current_stock` must be a non-negative integer. Model selection: H7 model if `lead_time_days <= 7`, H28 model if `lead_time_days > 7`. Formula: `reorder_point = expected_demand_in_lead_time + safety_stock`.
-- **Example Response:**
-  ```json
-  {
-    "item_id": "FOODS_1_001_CA_1",
-    "group": "Low_Intermittent",
-    "forecast_model_used": "H7",
-    "current_stock": 15,
-    "lead_time_days": 5,
-    "average_daily_forecast": 1.4,
-    "expected_demand_in_lead_time": 7.0,
-    "typical_daily_error": 1.2,
-    "safety_stock": 4.42,
-    "reorder_point": 11.42,
-    "days_of_stock_left": 10.7,
-    "order_quantity": 0,
-    "risk": "Low",
-    "message": "Stock level is healthy. Current stock covers the 5-day supplier lead time."
-  }
-  ```
-
----
-
-## 6. 5-Step Live Demo Script
-
-Follow these steps for a live five-minute presentation:
-
-1. **Start Services:** Start the Flask backend (`python app.py`) and Vite frontend (`npm run dev`). Open `http://localhost:5173`.
-2. **Set Pretend Date:** In the top header date picker, select pretend today `2016-04-24` (real Walmart sales in this dataset end on `2016-05-22`).
-3. **Pick an Item:** In the top item dropdown, search and select `FOODS_1_001` (or any item from `FOODS`, `HOBBIES`, or `HOUSEHOLD`).
-4. **Inspect Forecasts (/forecast):**
-   - Click **Forecast** in the left sidebar.
-   - Toggle between **7 Days** and **28 Days**.
-   - Review the Recharts graph showing real historical sales (solid line) and model predictions (dashed line).
-   - Review the peak day and expected sales total cards.
-5. **Inspect Anomalies & Calculate Reorder (/anomalies and /reorder):**
-   - Click **Anomalies** to view past demand spikes and drops with reason tags (price change, SNAP, event).
-   - Click **Reorder**, enter `Current Stock: 5` and `Lead Time: 5 days`, then click **Get Advice**.
-   - Observe the safety stock, reorder point, days of stock left, and recommended replenishment order quantity.
-
----
-
-## 7. Troubleshooting
-
-- **Model fails to load (joblib / pickle error):**
-  - Make sure Python package versions match Colab: `lightgbm==4.6.0`, `scikit-learn==1.6.1`, `pandas==2.2.3`, `numpy==2.4.6`, `joblib==1.6.0`.
-  - Check `backend/requirements.txt` and install the exact versions inside your virtual environment.
-- **Missing Data Files (503 Service Unavailable):**
-  - Visit `http://localhost:5000/debug/status` to see which files are missing.
-  - Download the missing files from the shared Drive folder `for_backend` and place them into `backend/data/` and `backend/models/`.
-- **CORS Error in Browser:**
-  - `flask-cors` is enabled on the backend in `app.py` via `CORS(app)`.
-  - If calling from a custom frontend origin, ensure `flask-cors` is installed and backend is restarted.
-- **Port 5000 or 5173 Already in Use:**
-  - On Windows, find the blocking process: `netstat -ano | findstr :5000` and terminate it with `taskkill /PID <PID> /F`.
-  - Alternatively, change the port in `backend/app.py` or pass `--port <new_port>` to `npm run dev`.
-
----
-
-## 8. Jupyter Notebooks Summary
-
-| Notebook File | Stage | Purpose & Description |
-| :--- | :---: | :--- |
-| `DLens_01_EDA.ipynb` | Phase 1 | Exploratory data analysis of Walmart M5 sales, prices, calendar, and SNAP events for Store CA_1. |
-| `DLens_02_Data_Preparation.ipynb` | Phase 1 | Melts wide format sales data into long format, merges calendar and sell prices, and cleans pre-sale zero windows. |
-| `DLens_03_Features_and_Preprocessing.ipynb` | Phase 1 | Constructs cyclical date features (sin/cos), price momentum, and rolling lag features shifted by 7 and 28 days. |
-| `DLens_04_RidgeRegression.ipynb` | Phase 2 | Ridge Regression baseline benchmark model for 7-day and 28-day forecast horizons. |
-| `DLens_05_DecisionTree.ipynb` | Phase 2 | Decision Tree regressor baseline for 7-day and 28-day demand forecasting horizons. |
-| `DLens_06_RandomForest.ipynb` | Phase 2 | Random Forest ensemble regressor with memory optimizations for multi-horizon forecasting. |
-| `Dlens_07_lightgbm.ipynb` | Phase 2 | LightGBM Tweedie regression models with hyperparameter tuning for 7-day and 28-day forecasting. |
-| `DLens_08_AnomalyDetection.ipynb` | Phase 3 | K-Means clustering, Hierarchical clustering dendrograms, and Isolation Forest for sales anomaly detection. |
-| `DLens_09_Inventory_&_Reorder.ipynb` | Phase 4 | Safety stock, reorder point (ROP), days of supply, and order quantity recommendation formulas. |
-| `DLens_10_Backend_Data_Export.ipynb` | Phase 5 | Pre-computes validation predictions and exports all compact handover files for the Flask backend. |
+This project is licensed under the **MIT License** — see [LICENSE](LICENSE) for details.
