@@ -42,8 +42,21 @@ DemandLens/
 │       ├── components/        # Layout shell (sidebar, header, API status banner)
 │       ├── pages/             # ForecastExplorer, AnomaliesPage, ReorderPage
 │       └── utils/             # Date clamping, currency/unit formatters & constants
+├── demo/                      # Project demo links (demo/README.md)
+│   └── README.md              # Links to demo video and LinkedIn post
+├── report/                    # Final project report
+│   └── DemandLens Project Report.pdf
 └── notebooks/                 # Research & training notebooks (DLens_01..10)
 ```
+
+---
+
+## Project Report & Demo
+
+- **Project Report:** [DemandLens Project Report.pdf](report/DemandLens%20Project%20Report.pdf)
+- **Demo Links Page:** [demo/README.md](demo/README.md)
+- **Demo Video (Google Drive):** https://drive.google.com/file/d/1jNj3cfNkmICrdV_wvOBpvlUxuoJbC2-y/view?usp=sharing
+- **LinkedIn Project Post:** https://lnkd.in/p/gjKikXhj
 
 ---
 
